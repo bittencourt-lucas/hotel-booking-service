@@ -100,8 +100,8 @@ The codebase is structured as a **Modulith**: a single deployable app with bound
 
 ```bash
 cp .env.example .env
-# Edit .env — only the OAuth and Stripe keys are needed;
-# DATABASE_URL and REDIS_URL are set automatically by compose.
+# Edit .env — set SECRET_KEY, the OAuth credentials, and the Stripe keys.
+# DATABASE_URL and REDIS_URL are provided automatically by compose.
 ```
 
 ```bash
