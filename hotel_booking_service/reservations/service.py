@@ -56,9 +56,13 @@ def _compute_total_cents(reservation: ReservationIntent) -> int:
 
 
 async def _load_reservation(
-    db: AsyncSession, reservation_id: uuid.UUID, guest_id: uuid.UUID
+    db: AsyncSession,
+    reservation_id: uuid.UUID,
+    guest_id: uuid.UUID,
+    *,
+    for_update: bool = False,
 ) -> ReservationIntent:
-    result = await db.execute(
+    stmt = (
         select(ReservationIntent)
         .options(
             selectinload(ReservationIntent.room_bookings),
@@ -66,6 +70,9 @@ async def _load_reservation(
         )
         .where(ReservationIntent.id == reservation_id, ReservationIntent.guest_id == guest_id)
     )
+    if for_update:
+        stmt = stmt.with_for_update()
+    result = await db.execute(stmt)
     reservation = result.scalar_one_or_none()
     if reservation is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Reservation not found")
@@ -114,7 +121,7 @@ async def patch_reservation(
     guest_id: uuid.UUID,
     patch: PatchReservationRequest,
 ) -> ReservationIntent:
-    reservation = await _load_reservation(db, reservation_id, guest_id)
+    reservation = await _load_reservation(db, reservation_id, guest_id, for_update=True)
 
     if reservation.status in (ReservationStatus.confirmed, ReservationStatus.cancelled):
         raise HTTPException(
@@ -160,7 +167,7 @@ async def confirm_reservation(
     guest_id: uuid.UUID,
     stripe: StripeClient,
 ) -> ReservationIntent:
-    reservation = await _load_reservation(db, reservation_id, guest_id)
+    reservation = await _load_reservation(db, reservation_id, guest_id, for_update=True)
 
     if reservation.status != ReservationStatus.ready:
         raise HTTPException(
@@ -204,7 +211,7 @@ async def cancel_reservation(
     reservation_id: uuid.UUID,
     guest_id: uuid.UUID,
 ) -> ReservationIntent:
-    reservation = await _load_reservation(db, reservation_id, guest_id)
+    reservation = await _load_reservation(db, reservation_id, guest_id, for_update=True)
 
     if reservation.status == ReservationStatus.confirmed:
         raise HTTPException(

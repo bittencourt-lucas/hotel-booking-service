@@ -56,6 +56,8 @@ pending_details → ready → confirmed
 - Corporate: at least 3 rooms
 - Event: `event_room_fee_cents` must be non-null
 
+Concurrent confirm, patch, and cancel requests on the same reservation are serialized at the database level with `SELECT … FOR UPDATE`, so a second simultaneous confirm re-reads `status = confirmed` and receives a 409.
+
 ---
 
 ## API Endpoints
@@ -66,11 +68,11 @@ POST   /auth/login
 GET    /auth/oauth/google
 GET    /auth/oauth/meta
 
-POST   /reservations              # create intent → status: pending_details
-GET    /reservations/{id}         # fetch intent + rooms
-PATCH  /reservations/{id}         # add/remove rooms, set event_room_fee
-POST   /reservations/{id}/confirm # validate → initiate Stripe payment → confirmed
-DELETE /reservations/{id}         # cancel
+POST   /reservations                # create intent → status: pending_details
+GET    /reservations/{id}           # fetch intent + rooms
+PATCH  /reservations/{id}           # add/remove rooms, set event_room_fee
+POST   /reservations/{id}/confirm   # validate → initiate Stripe payment → confirmed
+POST   /reservations/{id}/cancel    # cancel (any non-confirmed reservation)
 ```
 
 ---
