@@ -8,6 +8,8 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from hotel_booking_service.config import settings
 from hotel_booking_service.database import Base
+import hotel_booking_service.auth.models  # noqa: F401
+import hotel_booking_service.reservations.models  # noqa: F401
 
 config = context.config
 config.set_main_option("sqlalchemy.url", settings.database_url)
