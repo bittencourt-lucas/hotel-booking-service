@@ -1,0 +1,11 @@
+.env
+.git
+.pre-commit-config.yaml
+__pycache__
+*.pyc
+*.pyo
+*.egg-info
+.pytest_cache
+.coverage
+htmlcov
+tests/
