@@ -1,14 +1,15 @@
 import uuid
+from datetime import date
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from hotel_booking_service.payments.client import StripeClient
 from hotel_booking_service.payments.schemas import CreatePaymentIntentRequest
-from hotel_booking_service.reservations.enums import ReservationStatus, ReservationType
-from hotel_booking_service.reservations.models import EventReservationDetails, ReservationIntent, RoomBooking
+from hotel_booking_service.reservations.enums import BedroomTier, ReservationStatus, ReservationType
+from hotel_booking_service.reservations.models import EventReservationDetails, ReservationIntent, Room, RoomBooking
 from hotel_booking_service.reservations.schemas import PatchReservationRequest
 
 _CORPORATE_MIN_ROOMS = 3
@@ -53,6 +54,35 @@ def _compute_total_cents(reservation: ReservationIntent) -> int:
     if reservation.event_details and reservation.event_details.event_room_fee_cents is not None:
         total += reservation.event_details.event_room_fee_cents
     return total
+
+
+async def _find_available_room(
+    db: AsyncSession,
+    tier: BedroomTier,
+    check_in: date,
+    check_out: date,
+    exclude_ids: set[uuid.UUID] | None = None,
+) -> Room | None:
+    occupied = (
+        select(RoomBooking.room_id)
+        .where(
+            RoomBooking.room_id.isnot(None),
+            func.daterange(RoomBooking.check_in, RoomBooking.check_out).op("&&")(
+                func.daterange(check_in, check_out)
+            ),
+        )
+    )
+    conditions = [Room.tier == tier, Room.id.not_in(occupied)]
+    if exclude_ids:
+        conditions.append(Room.id.not_in(list(exclude_ids)))
+    stmt = (
+        select(Room)
+        .where(*conditions)
+        .limit(1)
+        .with_for_update(skip_locked=True)
+    )
+    result = await db.execute(stmt)
+    return result.scalar_one_or_none()
 
 
 async def _load_reservation(
@@ -188,6 +218,19 @@ async def confirm_reservation(
                 detail="Event room fee must be set before confirming",
             )
 
+    assigned_room_ids: set[uuid.UUID] = set()
+    for booking in reservation.room_bookings:
+        room = await _find_available_room(
+            db, booking.tier, booking.check_in, booking.check_out, exclude_ids=assigned_room_ids
+        )
+        if room is None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"No available room of tier '{booking.tier}' for the requested dates",
+            )
+        booking.room_id = room.id
+        assigned_room_ids.add(room.id)
+
     total = _compute_total_cents(reservation)
 
     payment_intent = await stripe.create_payment_intent(
@@ -225,5 +268,7 @@ async def cancel_reservation(
         )
 
     reservation.status = ReservationStatus.cancelled
+    for booking in reservation.room_bookings:
+        booking.room_id = None
     await db.commit()
     return await _load_reservation(db, reservation_id, guest_id)

@@ -9,6 +9,14 @@ from hotel_booking_service.database import Base
 from hotel_booking_service.reservations.enums import BedroomTier, ReservationStatus, ReservationType
 
 
+class Room(Base):
+    __tablename__ = "rooms"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tier: Mapped[BedroomTier] = mapped_column(String(10), nullable=False, index=True)
+    room_number: Mapped[str] = mapped_column(String(20), nullable=False, unique=True)
+
+
 class ReservationIntent(Base):
     __tablename__ = "reservation_intents"
 
@@ -42,6 +50,9 @@ class RoomBooking(Base):
     reservation_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("reservation_intents.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    room_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("rooms.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     tier: Mapped[BedroomTier] = mapped_column(String(10), nullable=False)
     guest_count: Mapped[int] = mapped_column(Integer, nullable=False)
     check_in: Mapped[date] = mapped_column(Date, nullable=False)
@@ -49,6 +60,7 @@ class RoomBooking(Base):
     discounted_rate_cents: Mapped[int] = mapped_column(BigInteger, nullable=False)
 
     reservation: Mapped[ReservationIntent] = relationship("ReservationIntent", back_populates="room_bookings")
+    room: Mapped["Room | None"] = relationship("Room")
 
 
 class EventReservationDetails(Base):
