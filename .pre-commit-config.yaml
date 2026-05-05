@@ -1,0 +1,14 @@
+repos:
+  - repo: https://github.com/PyCQA/flake8
+    rev: 7.1.1
+    hooks:
+      - id: flake8
+
+  - repo: local
+    hooks:
+      - id: pytest-coverage
+        name: pytest (coverage gate ≥50%)
+        entry: poetry run pytest --cov=hotel_booking_service --cov-fail-under=50 -q
+        language: system
+        pass_filenames: false
+        always_run: true
