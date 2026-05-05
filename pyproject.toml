@@ -1,0 +1,15 @@
+[project]
+name = "hotel-booking-service"
+version = "0.1.0"
+description = "API for handling booking features for a hotel. There are different types of booking allowed: hotel reservations for individuals and families, corporative reservations that books many rooms at once along with a conference room for meetings, and event reservations that books many rooms along with the two showrooms that the hotel has available and allows the hotel to be opened for visitors."
+authors = [
+    {name = "Lucas Bittencourt",email = "lucascafieiro@hotmail.com"}
+]
+requires-python = ">=3.12"
+dependencies = [
+]
+
+
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"
