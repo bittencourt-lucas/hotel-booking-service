@@ -47,6 +47,7 @@ class ReservationResponse(BaseModel):
     updated_at: datetime
     room_bookings: list[RoomBookingResponse]
     event_details: EventDetailsResponse | None
+    warnings: list[str] = []
 
 
 class CreateReservationRequest(BaseModel):

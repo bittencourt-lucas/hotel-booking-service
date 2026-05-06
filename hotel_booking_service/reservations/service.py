@@ -62,6 +62,7 @@ async def _find_available_room(
     check_in: date,
     check_out: date,
     exclude_ids: set[uuid.UUID] | None = None,
+    lock: bool = True,
 ) -> Room | None:
     occupied = (
         select(RoomBooking.room_id)
@@ -75,12 +76,9 @@ async def _find_available_room(
     conditions = [Room.tier == tier, Room.id.not_in(occupied)]
     if exclude_ids:
         conditions.append(Room.id.not_in(list(exclude_ids)))
-    stmt = (
-        select(Room)
-        .where(*conditions)
-        .limit(1)
-        .with_for_update(skip_locked=True)
-    )
+    stmt = select(Room).where(*conditions).limit(1)
+    if lock:
+        stmt = stmt.with_for_update(skip_locked=True)
     result = await db.execute(stmt)
     return result.scalar_one_or_none()
 
@@ -150,7 +148,7 @@ async def patch_reservation(
     reservation_id: uuid.UUID,
     guest_id: uuid.UUID,
     patch: PatchReservationRequest,
-) -> ReservationIntent:
+) -> tuple[ReservationIntent, list[str]]:
     reservation = await _load_reservation(db, reservation_id, guest_id, for_update=True)
 
     if reservation.status in (ReservationStatus.confirmed, ReservationStatus.cancelled):
@@ -165,6 +163,7 @@ async def patch_reservation(
 
     new_total_count = len(reservation.room_bookings) + (len(patch.rooms_to_add) if patch.rooms_to_add else 0)
 
+    warnings: list[str] = []
     if patch.rooms_to_add:
         for room_data in patch.rooms_to_add:
             db.add(RoomBooking(
@@ -178,6 +177,16 @@ async def patch_reservation(
                 ),
             ))
 
+        for room_data in patch.rooms_to_add:
+            available = await _find_available_room(
+                db, room_data.tier, room_data.check_in, room_data.check_out, lock=False
+            )
+            if available is None:
+                warnings.append(
+                    f"No rooms of tier '{room_data.tier}' currently available for "
+                    f"{room_data.check_in} – {room_data.check_out}; confirmation may fail"
+                )
+
     if reservation.type == ReservationType.event and reservation.event_details is not None:
         if patch.event_room_fee_cents is not None:
             reservation.event_details.event_room_fee_cents = patch.event_room_fee_cents
@@ -188,7 +197,7 @@ async def patch_reservation(
     reservation = await _load_reservation(db, reservation_id, guest_id)
     reservation.status = _determine_status(reservation)
     await db.commit()
-    return await _load_reservation(db, reservation_id, guest_id)
+    return await _load_reservation(db, reservation_id, guest_id), warnings
 
 
 async def confirm_reservation(

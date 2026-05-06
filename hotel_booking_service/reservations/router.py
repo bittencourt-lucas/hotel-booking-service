@@ -49,13 +49,15 @@ async def patch_reservation(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> ReservationResponse:
-    reservation = await service.patch_reservation(
+    reservation, warnings = await service.patch_reservation(
         db=db,
         reservation_id=reservation_id,
         guest_id=current_user.id,
         patch=body,
     )
-    return ReservationResponse.model_validate(reservation)
+    response = ReservationResponse.model_validate(reservation)
+    response.warnings = warnings
+    return response
 
 
 @router.post("/{reservation_id}/confirm", response_model=ReservationResponse)
