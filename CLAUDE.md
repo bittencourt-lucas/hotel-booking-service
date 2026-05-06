@@ -27,9 +27,9 @@ hotel_booking_service/
 │   └── models.py         # User ORM model
 ├── reservations/         # Module: booking lifecycle
 │   ├── router.py         # /reservations endpoints
-│   ├── models.py         # ReservationIntent, RoomBooking, EventReservationDetails
+│   ├── models.py         # ReservationIntent, RoomBooking, EventReservationDetails, Room
 │   ├── schemas.py        # Pydantic request/response shapes
-│   ├── service.py        # Business logic: discounts, status transitions, validation
+│   ├── service.py        # Business logic: discounts, status transitions, validation, inventory
 │   └── enums.py          # ReservationType, ReservationStatus, BedroomTier
 ├── payments/             # Module: Stripe microservice client
 │   ├── client.py         # Async HTTP client wrapping the Stripe microservice
@@ -107,18 +107,26 @@ pending_details → ready → confirmed
 
 **Confirmation guards** (enforced in `reservations/service.py`):
 - All types: ≥ 1 `RoomBooking`, status is `ready`
+- All types: a `Room` of the required tier must be available for the booking dates (409 if none free); rooms are assigned to `RoomBooking.room_id` at confirm time using `SELECT … FOR UPDATE SKIP LOCKED`
 - Corporate: ≥ 3 rooms
 - Event: `event_room_fee_cents` is non-null
+
+`cancel_reservation` nullifies all `room_id` values in the same transaction as the status change, releasing inventory atomically.
 
 ## Data Model Summary
 
 | Model | Key fields |
 |---|---|
 | `ReservationIntent` | `id`, `type`, `status`, `guest_id`, `stripe_payment_intent_id`, `total_amount_cents` |
-| `RoomBooking` | `reservation_id`, `tier` (lite/regular/deluxe), `guest_count`, `check_in`, `check_out`, `discounted_rate_cents` |
+| `RoomBooking` | `reservation_id`, `room_id` (FK → `Room`, nullable until confirmed), `tier`, `guest_count`, `check_in`, `check_out`, `discounted_rate_cents` |
 | `EventReservationDetails` | `reservation_id` (PK), `expected_attendees`, `event_room_fee_cents` (nullable — blocks confirmation) |
+| `Room` | `id`, `tier`, `room_number` (unique) |
 
 Amounts are always stored and transmitted in **cents** (smallest currency unit).
+
+A DB-level exclusion constraint on `room_bookings` (`EXCLUDE USING gist (room_id WITH =, daterange(check_in, check_out) WITH &&) WHERE (room_id IS NOT NULL)`) makes double-booking impossible at the schema level.
+
+`ReservationResponse` includes a `warnings: list[str]` field (empty by default). `PATCH /reservations/{id}` populates it when a newly added room's tier/dates have no inventory available, so callers get an early signal that confirmation may fail.
 
 ## Environment Variables
 

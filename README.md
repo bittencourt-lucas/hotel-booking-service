@@ -53,8 +53,11 @@ pending_details → ready → confirmed
 
 **Confirmation guards** enforced by the service layer:
 - All types: at least 1 room booking attached; status is `ready`
+- All types: a physical room of the required tier must be free for the booking dates — returns 409 if none available
 - Corporate: at least 3 rooms
 - Event: `event_room_fee_cents` must be non-null
+
+Room assignment happens at confirmation time (`SELECT … FOR UPDATE SKIP LOCKED`). Cancelling a confirmed reservation is not permitted; cancelling any other status nullifies all room assignments in the same transaction.
 
 Concurrent confirm, patch, and cancel requests on the same reservation are serialized at the database level with `SELECT … FOR UPDATE`, so a second simultaneous confirm re-reads `status = confirmed` and receives a 409.
 
@@ -70,9 +73,9 @@ GET    /auth/oauth/meta
 
 POST   /reservations                # create intent → status: pending_details
 GET    /reservations/{id}           # fetch intent + rooms
-PATCH  /reservations/{id}           # add/remove rooms, set event_room_fee
-POST   /reservations/{id}/confirm   # validate → initiate Stripe payment → confirmed
-POST   /reservations/{id}/cancel    # cancel (any non-confirmed reservation)
+PATCH  /reservations/{id}           # add/remove rooms, set event_room_fee; response includes warnings[] if inventory is tight
+POST   /reservations/{id}/confirm   # validate + assign rooms → initiate Stripe payment → confirmed
+POST   /reservations/{id}/cancel    # cancel (any non-confirmed reservation; releases room inventory)
 ```
 
 ---
