@@ -255,7 +255,9 @@ class TestReservationErrors:
             type=ReservationType.individual, status=ReservationStatus.ready, room_count=1
         )
         reservation.id = rid
-        warnings = ["No rooms of tier 'regular' currently available for 2026-07-01 – 2026-07-05; confirmation may fail"]
+        warnings = [
+            "No rooms of tier 'regular' currently available for 2026-07-01 – 2026-07-05; confirmation may fail"
+        ]
         with patch(f"{_SVC}.patch_reservation", AsyncMock(return_value=(reservation, warnings))):
             resp = await client.patch(f"/reservations/{rid}", json={"rooms_to_add": [_ROOM_PAYLOAD]})
         assert resp.status_code == 200

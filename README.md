@@ -65,18 +65,29 @@ Concurrent confirm, patch, and cancel requests on the same reservation are seria
 
 ## API Endpoints
 
-```
-POST   /auth/register
-POST   /auth/login
-GET    /auth/oauth/google
-GET    /auth/oauth/meta
+### Auth
 
+```
+POST   /auth/register               # create account → returns JWT
+POST   /auth/login                  # password login → returns JWT
+GET    /auth/oauth/google           # initiate Google OAuth flow → returns JWT on callback
+GET    /auth/oauth/meta             # initiate Meta OAuth flow → returns JWT on callback
+```
+
+JWTs are valid for **24 hours**. All `/reservations` endpoints require `Authorization: Bearer <token>`.
+
+### Reservations
+
+```
 POST   /reservations                # create intent → status: pending_details
 GET    /reservations/{id}           # fetch intent + rooms
-PATCH  /reservations/{id}           # add/remove rooms, set event_room_fee; response includes warnings[] if inventory is tight
+PATCH  /reservations/{id}           # add/remove rooms, set event_room_fee / expected_attendees;
+                                    # response includes warnings[] if inventory is tight
 POST   /reservations/{id}/confirm   # validate + assign rooms → initiate Stripe payment → confirmed
 POST   /reservations/{id}/cancel    # cancel (any non-confirmed reservation; releases room inventory)
 ```
+
+Interactive docs with request/response schemas are available at `http://localhost:8000/docs`.
 
 ---
 
