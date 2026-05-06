@@ -165,3 +165,89 @@ class TestStripeClientHeaders:
         assert headers["Authorization"] == "Bearer sk-live-secret"
         assert "Idempotency-Key" in headers
         uuid.UUID(headers["Idempotency-Key"])  # must be a valid UUID v4
+
+
+# ─── StripeClient remaining methods ───────────────────────────────────────────
+
+def _pi_json(pi_id="pi_xyz"):
+    return {
+        "id": pi_id, "amount": 5_000, "currency": "usd",
+        "status": "succeeded", "client_secret": "sec",
+    }
+
+
+def _settings_patch():
+    settings = MagicMock()
+    settings.stripe_service_api_key = "sk-test"
+    settings.stripe_service_url = "http://stripe.local"
+    return patch("hotel_booking_service.payments.client.settings", settings)
+
+
+class TestStripeClientMethods:
+    async def test_confirm_payment_intent(self):
+        from hotel_booking_service.payments.schemas import ConfirmPaymentIntentRequest
+        patcher, mock_client = _patch_httpx(_mock_response(200, _pi_json("pi_confirmed")))
+        with _settings_patch(), patcher:
+            client = StripeClient()
+            result = await client.confirm_payment_intent(
+                "pi_confirmed", ConfirmPaymentIntentRequest()
+            )
+        assert result.id == "pi_confirmed"
+        call_url = mock_client.request.call_args.kwargs.get(
+            "url", mock_client.request.call_args.args[1] if mock_client.request.call_args.args else None
+        )
+        assert "confirm" in str(call_url)
+
+    async def test_cancel_payment_intent(self):
+        patcher, mock_client = _patch_httpx(_mock_response(200, _pi_json("pi_cancelled")))
+        with _settings_patch(), patcher:
+            client = StripeClient()
+            result = await client.cancel_payment_intent("pi_cancelled")
+        assert result.id == "pi_cancelled"
+        assert "cancel" in str(mock_client.request.call_args)
+
+    async def test_create_customer(self):
+        from hotel_booking_service.payments.schemas import CreateCustomerRequest
+        customer_json = {
+            "id": "cus_abc", "email": "guest@example.com",
+            "name": "Alice", "created": 1_700_000_000,
+        }
+        patcher, _ = _patch_httpx(_mock_response(200, customer_json))
+        with _settings_patch(), patcher:
+            client = StripeClient()
+            result = await client.create_customer(
+                CreateCustomerRequest(email="guest@example.com", name="Alice")
+            )
+        assert result.id == "cus_abc"
+        assert result.email == "guest@example.com"
+
+    async def test_get_customer(self):
+        customer_json = {
+            "id": "cus_xyz", "email": "get@example.com",
+            "name": None, "created": 1_700_000_001,
+        }
+        patcher, mock_client = _patch_httpx(_mock_response(200, customer_json))
+        with _settings_patch(), patcher:
+            client = StripeClient()
+            result = await client.get_customer("cus_xyz")
+        assert result.id == "cus_xyz"
+        assert mock_client.request.call_args.args[0] == "GET"
+
+    async def test_create_refund(self):
+        from hotel_booking_service.payments.schemas import CreateRefundRequest
+        refund_json = {
+            "id": "re_abc", "amount": 2_500, "currency": "usd",
+            "status": "succeeded", "payment_intent": "pi_xyz",
+        }
+        patcher, _ = _patch_httpx(_mock_response(200, refund_json))
+        with _settings_patch(), patcher:
+            client = StripeClient()
+            result = await client.create_refund(
+                CreateRefundRequest(payment_intent_id="pi_xyz", amount=2_500)
+            )
+        assert result.id == "re_abc"
+        assert result.amount == 2_500
+
+    def test_get_stripe_client_returns_singleton(self):
+        from hotel_booking_service.payments.client import get_stripe_client, stripe_client
+        assert get_stripe_client() is stripe_client

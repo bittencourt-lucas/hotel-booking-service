@@ -115,7 +115,7 @@ async def create_reservation(
 ) -> ReservationIntent:
     if reservation_type == ReservationType.event and expected_attendees is None:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="expected_attendees is required for event reservations",
         )
 
@@ -216,14 +216,14 @@ async def confirm_reservation(
 
     if reservation.type == ReservationType.corporate and len(reservation.room_bookings) < _CORPORATE_MIN_ROOMS:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Corporate reservations require at least 3 rooms",
         )
 
     if reservation.type == ReservationType.event:
         if not reservation.event_details or reservation.event_details.event_room_fee_cents is None:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="Event room fee must be set before confirming",
             )
 

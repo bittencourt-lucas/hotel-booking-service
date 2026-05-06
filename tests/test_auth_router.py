@@ -1,14 +1,19 @@
 """Phase 4.2 — Router tests for authentication endpoints."""
 
 import uuid
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi.responses import RedirectResponse
 from httpx import ASGITransport, AsyncClient
+from jose import jwt
 
 from hotel_booking_service.database import get_db
 from hotel_booking_service.main import app
+from hotel_booking_service.payments.client import get_stripe_client
+
+_SECRET = "test-secret-key-for-testing-only"  # matches conftest TEST_ENV
 
 _TRANSPORT = ASGITransport(app=app)
 _BASE = "http://test"
@@ -150,3 +155,100 @@ class TestOAuthRedirects:
             async with AsyncClient(transport=_TRANSPORT, base_url=_BASE) as c:
                 resp = await c.get("/auth/oauth/meta", follow_redirects=False)
         assert resp.status_code in (302, 307)
+
+
+# ─── get_current_user dependency ──────────────────────────────────────────────
+
+def _make_jwt(user_id, *, expired=False, secret=_SECRET):
+    exp = datetime.now(timezone.utc) + timedelta(hours=(-1 if expired else 24))
+    return jwt.encode({"sub": str(user_id), "exp": exp}, secret, algorithm="HS256")
+
+
+class TestGetCurrentUser:
+    """Tests that exercise the real get_current_user function (no dependency override)."""
+
+    async def test_valid_token_grants_access(self):
+        user_id = uuid.uuid4()
+        user = MagicMock()
+        user.id = user_id
+
+        db = AsyncMock()
+        db.get = AsyncMock(return_value=user)
+
+        async def _dep():
+            yield db
+
+        reservation = MagicMock()
+        reservation.id = uuid.uuid4()
+        reservation.type = "individual"
+        reservation.status = "ready"
+        reservation.guest_id = user_id
+        reservation.stripe_payment_intent_id = None
+        reservation.total_amount_cents = None
+        from datetime import datetime, timezone
+        now = datetime.now(timezone.utc)
+        reservation.created_at = now
+        reservation.updated_at = now
+        reservation.room_bookings = []
+        reservation.event_details = None
+
+        app.dependency_overrides[get_db] = _dep
+        app.dependency_overrides[get_stripe_client] = lambda: AsyncMock()
+
+        token = _make_jwt(user_id)
+        with patch(
+            "hotel_booking_service.reservations.service.get_reservation",
+            AsyncMock(return_value=reservation),
+        ):
+            async with AsyncClient(transport=_TRANSPORT, base_url=_BASE) as c:
+                resp = await c.get(
+                    f"/reservations/{uuid.uuid4()}",
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+
+        assert resp.status_code == 200
+
+    async def test_invalid_token_returns_401(self):
+        async with AsyncClient(transport=_TRANSPORT, base_url=_BASE) as c:
+            resp = await c.get(
+                f"/reservations/{uuid.uuid4()}",
+                headers={"Authorization": "Bearer not.a.valid.jwt"},
+            )
+        assert resp.status_code == 401
+
+    async def test_expired_token_returns_401(self):
+        token = _make_jwt(uuid.uuid4(), expired=True)
+        async with AsyncClient(transport=_TRANSPORT, base_url=_BASE) as c:
+            resp = await c.get(
+                f"/reservations/{uuid.uuid4()}",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+        assert resp.status_code == 401
+
+    async def test_token_without_sub_claim_returns_401(self):
+        token = jwt.encode({"exp": datetime.now(timezone.utc) + timedelta(hours=24)}, _SECRET, algorithm="HS256")
+        async with AsyncClient(transport=_TRANSPORT, base_url=_BASE) as c:
+            resp = await c.get(
+                f"/reservations/{uuid.uuid4()}",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+        assert resp.status_code == 401
+
+    async def test_valid_token_but_missing_user_returns_401(self):
+        user_id = uuid.uuid4()
+        db = AsyncMock()
+        db.get = AsyncMock(return_value=None)  # user deleted from DB
+
+        async def _dep():
+            yield db
+
+        app.dependency_overrides[get_db] = _dep
+        app.dependency_overrides[get_stripe_client] = lambda: AsyncMock()
+
+        token = _make_jwt(user_id)
+        async with AsyncClient(transport=_TRANSPORT, base_url=_BASE) as c:
+            resp = await c.get(
+                f"/reservations/{uuid.uuid4()}",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+        assert resp.status_code == 401
